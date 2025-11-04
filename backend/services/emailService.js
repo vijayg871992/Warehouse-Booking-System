@@ -3,19 +3,15 @@ const nodemailer = require('nodemailer');
 
 // Email transporter configuration
 const createTransporter = () => {
-  // For production, you would use a real email service like Gmail, SendGrid, etc.
-  // For now, we'll use a test configuration that logs emails
-  // Using Zoho Mail SMTP configuration (matching authstack's working config)
-  // Try the actual password first since app password is failing
   const emailPass = process.env.EMAIL_PASS || 'VijjuProMax@871992';
   
   const zohoConfig = {
-    host: 'smtp.zoho.in',  // Using Zoho India server (same as authstack)
+    host: 'smtp.zoho.in',  
     port: 465,
-    secure: true, // true for 465
+    secure: true, 
     auth: {
       user: process.env.EMAIL_USER || 'admin@vijayg.dev',
-      pass: emailPass  // Using the actual Zoho account password
+      pass: emailPass  
     },
     tls: {
       rejectUnauthorized: false

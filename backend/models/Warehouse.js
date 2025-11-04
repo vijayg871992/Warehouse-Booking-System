@@ -28,7 +28,7 @@ const Warehouse = sequelize.define('Warehouse', {
     allowNull: true,
   },
   price_per_day: {
-    type: DataTypes.DECIMAL(10, 2),
+    type: DataTypes.INTEGER,
     allowNull: false,
     validate: {
       min: 0,

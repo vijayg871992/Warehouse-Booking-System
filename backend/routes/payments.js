@@ -44,7 +44,7 @@ router.get('/payments/:payment_id/status',
 router.post('/payments/webhook', 
   paymentController.handleWebhook
 );
-router.post('/payments/cancel', 
+router.post('/payments/cancel',
   optionalAuth,
   [
     body('razorpay_order_id')
@@ -52,6 +52,33 @@ router.post('/payments/cancel',
       .withMessage('Razorpay order ID is required')
   ],
   paymentController.handlePaymentCancellation
+);
+
+router.post('/payments/success',
+  optionalAuth,
+  [
+    body('razorpay_payment_id').notEmpty(),
+    body('razorpay_order_id').notEmpty()
+  ],
+  paymentController.handlePaymentSuccess
+);
+
+router.post('/payments/failure',
+  optionalAuth,
+  [
+    body('razorpay_order_id').notEmpty()
+  ],
+  paymentController.handlePaymentFailure
+);
+
+router.post('/payments/refund',
+  authenticateToken,
+  [
+    body('payment_id')
+      .notEmpty()
+      .withMessage('Payment ID required')
+  ],
+  paymentController.processRefund
 );
 
 module.exports = router;

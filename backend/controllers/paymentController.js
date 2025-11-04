@@ -14,7 +14,7 @@ const razorpay = new Razorpay({
 
 const createOrder = async (req, res) => {
   try {
-    const { booking_id, amount } = req.body;
+    const { booking_id } = req.body;
 
     // Find booking - for guest users, user_id will be null
     const whereClause = { id: booking_id };
@@ -49,8 +49,11 @@ const createOrder = async (req, res) => {
       });
     }
 
+    // SECURITY: Use server-side amount from booking, NOT client-sent amount
+    const amount = parseFloat(booking.total_amount);
+
     const options = {
-      amount: Math.round(parseFloat(amount) * 100),
+      amount: Math.round(amount * 100),
       currency: 'INR',
       receipt: `booking_${booking_id}_${Date.now()}`,
       notes: {
@@ -65,7 +68,7 @@ const createOrder = async (req, res) => {
     const payment = await Payment.create({
       booking_id,
       razorpay_order_id: order.id,
-      amount: parseFloat(amount),
+      amount: amount,
       status: 'pending'
     });
 
@@ -78,6 +81,7 @@ const createOrder = async (req, res) => {
       payment_id: payment.id
     });
   } catch (error) {
+    console.error('Payment order creation error:', error);
     res.status(500).json({
       success: false,
       message: 'Internal server error'
@@ -337,16 +341,13 @@ const handlePaymentCancellation = async (req, res) => {
       });
     }
 
-    // Update payment status to cancelled
     await payment.update({ status: 'cancelled' });
-    
-    // Update booking status to cancelled
+
     await Booking.update(
       { status: 'cancelled' },
       { where: { id: payment.booking_id } }
     );
 
-    // Send payment cancellation email
     try {
       if (payment.booking.user && payment.booking.user.email) {
         await sendPaymentCancelledEmail({
@@ -355,7 +356,6 @@ const handlePaymentCancellation = async (req, res) => {
           user: payment.booking.user
         });
       } else if (payment.booking.guest_email) {
-        // For guest bookings
         await sendPaymentCancelledEmail({
           booking: payment.booking,
           warehouse: payment.booking.warehouse,
@@ -363,8 +363,7 @@ const handlePaymentCancellation = async (req, res) => {
         });
       }
     } catch (emailError) {
-      console.error('Failed to send payment cancellation email:', emailError);
-      // Don't fail the cancellation if email fails
+      console.error('Email send failed:', emailError);
     }
 
     res.json({
@@ -372,10 +371,142 @@ const handlePaymentCancellation = async (req, res) => {
       message: 'Payment cancelled successfully'
     });
   } catch (error) {
-    console.error('Error handling payment cancellation:', error);
+    console.error('Cancellation error:', error);
     res.status(500).json({
       success: false,
       message: 'Internal server error'
+    });
+  }
+};
+
+const handlePaymentSuccess = async (req, res) => {
+  try {
+    const { razorpay_payment_id, razorpay_order_id } = req.body;
+
+    const payment = await Payment.findOne({
+      where: { razorpay_order_id }
+    });
+
+    if (!payment) {
+      return res.status(404).json({
+        success: false,
+        message: 'Payment not found'
+      });
+    }
+
+    await payment.update({
+      razorpay_payment_id,
+      status: 'success'
+    });
+
+    await Booking.update(
+      { status: 'confirmed' },
+      { where: { id: payment.booking_id } }
+    );
+
+    res.json({
+      success: true,
+      message: 'Payment successful'
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: 'Internal server error'
+    });
+  }
+};
+
+const handlePaymentFailure = async (req, res) => {
+  try {
+    const { razorpay_payment_id, razorpay_order_id, error: paymentError } = req.body;
+
+    const payment = await Payment.findOne({
+      where: { razorpay_order_id }
+    });
+
+    if (!payment) {
+      return res.status(404).json({
+        success: false,
+        message: 'Payment not found'
+      });
+    }
+
+    await payment.update({
+      razorpay_payment_id: razorpay_payment_id || null,
+      status: 'failed',
+      error_description: paymentError?.description || 'Payment failed'
+    });
+
+    res.json({
+      success: true,
+      message: 'Failure recorded'
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: 'Internal server error'
+    });
+  }
+};
+
+const processRefund = async (req, res) => {
+  try {
+    const { payment_id, amount, notes } = req.body;
+
+    const payment = await Payment.findOne({
+      where: { razorpay_payment_id: payment_id },
+      include: [{
+        model: Booking,
+        as: 'booking'
+      }]
+    });
+
+    if (!payment) {
+      return res.status(404).json({
+        success: false,
+        message: 'Payment not found'
+      });
+    }
+
+    if (payment.status !== 'success') {
+      return res.status(400).json({
+        success: false,
+        message: 'Only successful payments can be refunded'
+      });
+    }
+
+    const refundAmount = amount || payment.amount * 100;
+
+    const refund = await razorpay.payments.refund(payment.razorpay_payment_id, {
+      amount: refundAmount,
+      notes: notes || { reason: 'Customer request' }
+    });
+
+    await payment.update({
+      status: 'refunded',
+      refund_id: refund.id,
+      refund_amount: refundAmount / 100
+    });
+
+    await Booking.update(
+      { status: 'cancelled' },
+      { where: { id: payment.booking_id } }
+    );
+
+    res.json({
+      success: true,
+      message: 'Refund processed successfully',
+      refund: {
+        id: refund.id,
+        amount: refund.amount / 100,
+        status: refund.status
+      }
+    });
+  } catch (error) {
+    console.error('Refund error:', error);
+    res.status(500).json({
+      success: false,
+      message: error.error?.description || 'Refund failed'
     });
   }
 };
@@ -385,5 +516,8 @@ module.exports = {
   verifyPayment,
   getPaymentStatus,
   handleWebhook,
-  handlePaymentCancellation
+  handlePaymentCancellation,
+  handlePaymentSuccess,
+  handlePaymentFailure,
+  processRefund
 };

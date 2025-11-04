@@ -41,9 +41,21 @@ const Payment = sequelize.define('Payment', {
     allowNull: false,
   },
   status: {
-    type: DataTypes.ENUM('pending', 'success', 'failed', 'cancelled'),
+    type: DataTypes.ENUM('pending', 'success', 'failed', 'cancelled', 'refunded'),
     defaultValue: 'pending',
     allowNull: false,
+  },
+  refund_id: {
+    type: DataTypes.STRING(255),
+    allowNull: true,
+  },
+  refund_amount: {
+    type: DataTypes.DECIMAL(10, 2),
+    allowNull: true,
+  },
+  error_description: {
+    type: DataTypes.TEXT,
+    allowNull: true,
   },
 }, {
   tableName: 'payments',
