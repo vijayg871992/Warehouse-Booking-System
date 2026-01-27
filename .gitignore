@@ -44,3 +44,4 @@ coverage/
 .nuxt
 .turbo
 .vercel
+.claude/

@@ -30,8 +30,8 @@ module.exports = {
       // Database Configuration (Isolated)
       DB_HOST: '127.0.0.1',
       DB_PORT: '3306',
-      DB_USER: 'wbs_user',
-      DB_PASSWORD: 'WarehouseBooking_2025_SecurePwd!',
+      DB_USER: 'root',
+      DB_PASSWORD: '',
       DB_NAME: 'wh_booking_db',
 
       // CORS
